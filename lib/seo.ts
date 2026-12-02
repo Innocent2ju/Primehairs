@@ -5,20 +5,20 @@ export const SITE_NAME = "PrimeHairs";
 
 /** Site-wide title, also used as the fallback when a page defines none. */
 export const SITE_DEFAULT_TITLE =
-  "PrimeHairs — Luxury Raw Hair Wigs, Bundles & Extensions";
+  "PrimeHairs";
 
 /** Suffix applied to page titles by the root layout. */
 export const SITE_TITLE_TEMPLATE = "%s | PrimeHairs";
 
 /** Default description emphasising the storefront's core catalogue. */
 export const SITE_DEFAULT_DESCRIPTION =
-  "Shop 100% raw human hair wigs, bundles and extensions at PrimeHairs. Luxury hair, pre-plucked lace and seamless closures, delivered across Nigeria.";
+  "Shop hair, wigs, bundles and extensions at PrimeHairs easily. Delivered across Nigeria.";
 
 /** Default share image, resolved to an absolute URL at metadata build time. */
 export const SITE_DEFAULT_OG_IMAGE = "/og-default.png";
 
 export const SITE_DEFAULT_OG_IMAGE_ALT =
-  "PrimeHairs raw human hair wigs, bundles and extensions";
+  "PrimeHairs og image";
 
 /** Used when NEXT_PUBLIC_BASE_URL is not configured. */
 const FALLBACK_SITE_URL = "https://primehairs.co";
@@ -56,7 +56,11 @@ const resolveImageUrl = (image?: string | null): string => {
   try {
     return new URL(candidate, `${siteUrl}/`).toString();
   } catch {
-    return new URL(SITE_DEFAULT_OG_IMAGE, `${siteUrl}/`).toString();
+    try {
+      return new URL(SITE_DEFAULT_OG_IMAGE, `${siteUrl}/`).toString();
+    } catch {
+      return `${FALLBACK_SITE_URL}${SITE_DEFAULT_OG_IMAGE}`;
+    }
   }
 };
 
@@ -143,8 +147,9 @@ export function buildRootMetadata(): Metadata {
       "raw hair wigs",
       "human hair bundles",
       "hair extensions",
-      "luxury wigs",
       "PrimeHairs",
+      "Hair delivery website",
+      "trusted hair delivery app in Nigeria"
     ],
   };
 }

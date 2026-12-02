@@ -4,21 +4,15 @@ import { ChevronRight, Package, Plus } from "lucide-react";
 import ProductActions from "@/components/admin/ProductActions";
 import ProductsFlashToast from "@/components/admin/ProductsFlashToast";
 import { listAdminProducts } from "@/lib/admin/queries";
-import { ADMIN_ATTRIBUTE_FIELDS, formatNaira } from "@/lib/admin/types";
+import { formatNaira } from "@/lib/admin/types";
+import { cn } from "@/lib/utils";
 
-const countAttributes = (product: {
-  hairType: string[];
-  hairVolume: string[];
-  density: string[];
-  colors: string[];
-  hairLength: string[];
-  laceType: string[];
-  closureSizes: string[];
-}): number =>
-  ADMIN_ATTRIBUTE_FIELDS.reduce(
-    (total, { key }) => total + (product[key]?.length ?? 0),
-    0,
-  );
+const priceLabel = (min: number | null, max: number | null): string => {
+  if (min === null || max === null) return "—";
+  return min === max
+    ? formatNaira(min)
+    : `${formatNaira(min)} – ${formatNaira(max)}`;
+};
 
 export default async function AdminProductsPage({
   searchParams,
@@ -67,13 +61,15 @@ export default async function AdminProductsPage({
       ) : (
         <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#1A1A1A]/80">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="border-b border-white/10 text-[10px] uppercase tracking-[0.2em] text-light-gray/50">
                 <tr>
                   <th scope="col" className="px-5 py-3 font-semibold">Product</th>
-                  <th scope="col" className="px-5 py-3 font-semibold">Base Price</th>
-                  <th scope="col" className="px-5 py-3 font-semibold">Attributes</th>
-                  <th scope="col" className="px-5 py-3 font-semibold">Pricing Rules</th>
+                  <th scope="col" className="px-5 py-3 font-semibold">Categories</th>
+                  <th scope="col" className="px-5 py-3 font-semibold">Variants</th>
+                  <th scope="col" className="px-5 py-3 font-semibold">Price</th>
+                  <th scope="col" className="px-5 py-3 font-semibold">Stock</th>
+                  <th scope="col" className="px-5 py-3 font-semibold">Status</th>
                   <th scope="col" className="px-5 py-3 text-right font-semibold">
                     Actions
                   </th>
@@ -102,14 +98,49 @@ export default async function AdminProductsPage({
                         </div>
                       </div>
                     </td>
+                    <td className="px-5 py-3.5">
+                      {product.categories.length === 0 ? (
+                        <span className="text-[11px] text-light-gray/40">
+                          Uncategorised
+                        </span>
+                      ) : (
+                        <div className="flex max-w-[220px] flex-wrap gap-1">
+                          {product.categories.map((category) => (
+                            <span
+                              key={category.id}
+                              className="rounded-full border border-white/15 px-2 py-0.5 text-[10px] text-light-gray"
+                            >
+                              {category.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-5 py-3.5 text-light-gray">
+                      {product.variantCount}
+                    </td>
                     <td className="px-5 py-3.5 font-semibold text-gold">
-                      {formatNaira(Number(product.basePrice))}
+                      {priceLabel(product.minPrice, product.maxPrice)}
                     </td>
-                    <td className="px-5 py-3.5 text-light-gray">
-                      {countAttributes(product)}
+                    <td className="px-5 py-3.5">
+                      <span className="text-light-gray">{product.totalStock}</span>
+                      {product.lowStockVariants > 0 ? (
+                        <span className="ml-2 rounded-full border border-amber-400/30 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                          {product.lowStockVariants} low
+                        </span>
+                      ) : null}
                     </td>
-                    <td className="px-5 py-3.5 text-light-gray">
-                      {product.attributePricing.length}
+                    <td className="px-5 py-3.5">
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                          product.isActive
+                            ? "border-green-400/30 text-green-300"
+                            : "border-white/20 text-light-gray/60",
+                        )}
+                      >
+                        {product.isActive ? "Live" : "Hidden"}
+                      </span>
                     </td>
                     <td className="px-5 py-3.5">
                       <ProductActions

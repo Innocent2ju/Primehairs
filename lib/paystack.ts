@@ -1,23 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 
-import {
-  checkouts,
-  orders,
-  type Checkout,
-  type NewOrder,
-  type OrderProductDetails,
-  type ProductAttribute,
-} from "@/database";
+import { checkouts, orders, type Checkout, type NewOrder } from "@/database";
 import { getDeliverySettings } from "@/lib/delivery-config";
 import {
   deliveryFeeFor,
   type DeliveryType,
   type DeliverySettings,
 } from "@/lib/delivery-settings";
+import { commitReservations, releaseReservations } from "@/lib/inventory";
 import { db } from "@/lib/drizzleconnect";
 
-const PAYSTACK_API_URL = "https://api.paystack.co";
+const PAYSTACK_API_URL =
+  process.env.PAYSTACK_API_URL ?? "https://api.paystack.co";
 
 export const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const MAX_CART_ITEMS = 50;
@@ -26,23 +21,6 @@ export const MAX_QUANTITY = 99;
 const REFERENCE_PATTERN = /^[A-Za-z0-9_-]{6,120}$/;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DETAIL_KEYS = [
-  "hairType",
-  "texture",
-  "density",
-  "color",
-  "length",
-  "price",
-] as const;
-const ATTRIBUTE_KEYS: readonly ProductAttribute[] = [
-  "hairType",
-  "hairVolume",
-  "density",
-  "colors",
-  "hairLength",
-  "laceType",
-  "closureSizes",
-];
 
 export class PaystackError extends Error {
   constructor(
@@ -63,17 +41,19 @@ export class PaymentVerificationError extends Error {
   }
 }
 
+/** One cart line stored in Paystack metadata and later written to `orders`. */
 export interface CheckoutMetadataItem {
   productId: string;
+  variantId: string;
   name: string;
+  variantLabel: string;
+  sku: string;
   quantity: number;
   unitPriceKobo: number;
-  attributes: Partial<Record<ProductAttribute, string>>;
-  details: OrderProductDetails;
 }
 
 export interface CheckoutMetadata {
-  version: 2;
+  version: 3;
   expectedAmountKobo: number;
   itemsSubtotalKobo: number;
   deliveryFeeKobo: number;
@@ -115,6 +95,13 @@ export const toKobo = (amount: string | number): number => {
 export const isReference = (value: string): boolean =>
   REFERENCE_PATTERN.test(value);
 
+/**
+ * A reference we create up front, so stock reservations, Paystack and the
+ * checkout row all share one idempotency key.
+ */
+export const createPaymentReference = (): string =>
+  `PH-${randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}`;
+
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -125,29 +112,6 @@ const isKoboAmount = (value: unknown): value is number =>
 
 const isKobo = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0;
-
-const parseAttributes = (
-  value: unknown,
-): Partial<Record<ProductAttribute, string>> | null => {
-  if (value === undefined) return {};
-
-  const record = asRecord(value);
-
-  if (!record) return null;
-
-  const attributes: Partial<Record<ProductAttribute, string>> = {};
-
-  for (const [key, raw] of Object.entries(record)) {
-    if (!ATTRIBUTE_KEYS.includes(key as ProductAttribute)) return null;
-    if (typeof raw !== "string" || raw.length === 0 || raw.length > 100) {
-      return null;
-    }
-
-    attributes[key as ProductAttribute] = raw;
-  }
-
-  return attributes;
-};
 
 async function paystackRequest<T>(
   path: string,
@@ -192,6 +156,7 @@ export async function initializeTransaction(input: {
   amountKobo: number;
   callbackUrl: string;
   metadata: CheckoutMetadata;
+  reference?: string;
 }): Promise<{ authorization_url: string; reference: string }> {
   const data = await paystackRequest<InitializeData>("/transaction/initialize", {
     method: "POST",
@@ -201,6 +166,7 @@ export async function initializeTransaction(input: {
       currency: "NGN",
       callback_url: input.callbackUrl,
       metadata: input.metadata,
+      ...(input.reference ? { reference: input.reference } : {}),
     }),
   });
 
@@ -234,7 +200,7 @@ export function parseCheckoutMetadata(
 
   const record = asRecord(value);
 
-  if (!record || record.version !== 2) return null;
+  if (!record || record.version !== 3) return null;
 
   const customer = asRecord(record.customer);
 
@@ -244,8 +210,7 @@ export function parseCheckoutMetadata(
     typeof customer.email === "string"
       ? customer.email.trim().toLowerCase()
       : "";
-  const name =
-    typeof customer.name === "string" ? customer.name.trim() : "";
+  const name = typeof customer.name === "string" ? customer.name.trim() : "";
   const phone =
     typeof customer.phone === "string" ? customer.phone.trim() : undefined;
   const address =
@@ -271,16 +236,32 @@ export function parseCheckoutMetadata(
 
   for (const rawItem of record.items) {
     const item = asRecord(rawItem);
-    const details = item ? asRecord(item.details) : null;
 
-    if (!item || !details) return null;
+    if (!item) return null;
     if (typeof item.productId !== "string" || !UUID_PATTERN.test(item.productId)) {
+      return null;
+    }
+    if (typeof item.variantId !== "string" || !UUID_PATTERN.test(item.variantId)) {
       return null;
     }
     if (
       typeof item.name !== "string" ||
       item.name.trim().length === 0 ||
       item.name.length > 200
+    ) {
+      return null;
+    }
+    if (
+      typeof item.variantLabel !== "string" ||
+      item.variantLabel.trim().length === 0 ||
+      item.variantLabel.length > 300
+    ) {
+      return null;
+    }
+    if (
+      typeof item.sku !== "string" ||
+      item.sku.trim().length === 0 ||
+      item.sku.length > 100
     ) {
       return null;
     }
@@ -294,27 +275,14 @@ export function parseCheckoutMetadata(
       return null;
     }
 
-    const attributes = parseAttributes(item.attributes);
-
-    if (!attributes) return null;
-
-    const parsedDetails = {} as OrderProductDetails;
-
-    for (const key of DETAIL_KEYS) {
-      const entry = details[key];
-
-      if (typeof entry !== "string" || entry.length === 0) return null;
-
-      parsedDetails[key] = entry;
-    }
-
     items.push({
       productId: item.productId,
+      variantId: item.variantId,
       name: item.name.trim(),
+      variantLabel: item.variantLabel.trim(),
+      sku: item.sku.trim(),
       quantity: item.quantity,
       unitPriceKobo: item.unitPriceKobo,
-      attributes,
-      details: parsedDetails,
     });
 
     itemsSubtotalKobo += item.unitPriceKobo * item.quantity;
@@ -341,7 +309,7 @@ export function parseCheckoutMetadata(
   }
 
   return {
-    version: 2,
+    version: 3,
     expectedAmountKobo: itemsSubtotalKobo + deliveryFeeKobo,
     itemsSubtotalKobo,
     deliveryFeeKobo,
@@ -364,7 +332,8 @@ export interface FinalizeResult {
  *
  * The checkout row's unique payment_reference is the idempotency key: whichever
  * request (callback verify or webhook) inserts it wins and writes the orders;
- * every later request for the same reference finds it and does nothing.
+ * every later request for the same reference finds it and does nothing. Stock
+ * held at initialization is converted into a sale only by the winner.
  */
 export async function finalizeTransaction(
   transaction: PaystackTransaction,
@@ -433,8 +402,14 @@ export async function finalizeTransaction(
   }
 
   const orderRows: NewOrder[] = metadata.items.map((item) => ({
+    checkoutId: claimed.id,
     productId: item.productId,
-    productDetails: item.details,
+    variantId: item.variantId,
+    title: item.name,
+    variantLabel: item.variantLabel,
+    sku: item.sku,
+    unitPrice: (item.unitPriceKobo / 100).toFixed(2),
+    quantity: item.quantity,
     email: metadata.customer.email,
   }));
 
@@ -442,9 +417,22 @@ export async function finalizeTransaction(
     await db.insert(orders).values(orderRows);
   } catch (error) {
     // Without the order rows the checkout is a half-written record; release the
-    // claim so a later verification can retry the insert.
+    // claim and the stock hold so a later verification can retry.
     await db.delete(checkouts).where(eq(checkouts.id, claimed.id));
+    await releaseReservations(transaction.reference);
     throw error;
+  }
+
+  // Convert the hold into a sale. If this fails the payment is still recorded;
+  // reconciliation can replay it from the reservation rows.
+  try {
+    await commitReservations(transaction.reference);
+  } catch (error) {
+    console.error(
+      "Could not commit stock reservations for",
+      transaction.reference,
+      error,
+    );
   }
 
   return { checkout: claimed, metadata, alreadyProcessed: false };

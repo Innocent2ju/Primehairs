@@ -1,12 +1,10 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
-import { products, type Product } from "@/database";
 import ProductGallery from "@/components/ProductGallery";
 import ProductPurchaseBox from "@/components/ProductPurchaseBox";
 import ProductRatingSummary from "@/components/ProductRatingSummary";
-import { db } from "@/lib/drizzleconnect";
+import { getCatalogProductBySlug, type CatalogImage } from "@/lib/catalog";
 import { getProductRatingStatsBySlug } from "@/lib/reviews";
 import { buildPageMetadata } from "@/lib/seo";
 import Link from "next/link";
@@ -26,6 +24,7 @@ export async function generateMetadata({
   const { slug: rawSlug } = await params;
   const slug = rawSlug.trim().toLowerCase();
 
+<<<<<<< HEAD
   const [product] = await db
     .select({
       title: products.title,
@@ -35,6 +34,9 @@ export async function generateMetadata({
     .from(products)
     .where(eq(products.slug, slug))
     .limit(1);
+=======
+const product = await getCatalogProductBySlug(slug);
+>>>>>>> b6b4f76 (new product design)
 
   if (!product) {
     return buildPageMetadata({
@@ -62,6 +64,7 @@ export async function generateMetadata({
 }
 
 const ProductDetails = async ({ slug }: ProductDetailsProps) => {
+<<<<<<< HEAD
   const request = await fetch(
     `${process.env.NEXT_PUBLIC_BASE_URL}/api/products/${slug}`,
     { cache: "no-store" },
@@ -88,12 +91,48 @@ const ProductDetails = async ({ slug }: ProductDetailsProps) => {
     closureSizes,
     attributePricing,
   }: Product = await request.json();
+=======
+const product = await getCatalogProductBySlug(slug);
+
+if (!product) {
+notFound();
+}
+
+const {
+id,
+title,
+description,
+overview,
+image,
+basePrice,
+images,
+options,
+variants,
+} = product;
+>>>>>>> b6b4f76 (new product design)
 
   // Real review stats straight from the reviews table (no fallback rating).
   const ratingStats = await getProductRatingStatsBySlug(slug);
 
+<<<<<<< HEAD
   // The main image leads the gallery; duplicates in variants are dropped.
   const galleryImages = [image, ...(variants || []).filter((v) => v !== image)];
+=======
+// product_images leads the gallery; the product's own image fills in when the
+// table has no rows for it, and duplicates are dropped.
+const galleryImages: CatalogImage[] =
+images.length > 0
+? images
+: [
+{
+id: `${id}-primary`,
+url: image,
+sortOrder: 0,
+mediaType: "image",
+optionValueId: null,
+},
+];
+>>>>>>> b6b4f76 (new product design)
 
   return (
     <>
@@ -124,6 +163,7 @@ const ProductDetails = async ({ slug }: ProductDetailsProps) => {
           </div>
         </div>
 
+<<<<<<< HEAD
         {/* Right Column: Title, Mobile Description/Overview, and Purchase Box */}
         <div className="lg:col-span-5 flex flex-col gap-6">
           <div className="flex flex-col gap-3 justify-center ">
@@ -136,6 +176,11 @@ const ProductDetails = async ({ slug }: ProductDetailsProps) => {
               highestStars={ratingStats.highestStars}
             />
           </div>
+=======
+{/* Left Column: Image Gallery + Description & Overview (Big Screens) */}
+<div className="lg:col-span-7 flex flex-col gap-8">
+<ProductGallery name={title} images={galleryImages} />
+>>>>>>> b6b4f76 (new product design)
 
           {/* Mobile Description & Overview */}
           <div className="flex lg:hidden flex-col gap-5 text-sm text-neutral-300/85 border-y border-white/[0.06] py-5">
@@ -145,6 +190,7 @@ const ProductDetails = async ({ slug }: ProductDetailsProps) => {
             )}
           </div>
 
+<<<<<<< HEAD
           <ProductPurchaseBox
             productId={slug}
             productName={title}
@@ -165,9 +211,39 @@ const ProductDetails = async ({ slug }: ProductDetailsProps) => {
       </article>
     </>
   );
+=======
+{/* Right Column: Title, Mobile Description/Overview, and Purchase Box */}
+<div className="lg:col-span-5 flex flex-col gap-6">
+<div className="flex flex-col gap-3">
+<span className="text-xs uppercase tracking-widest text-amber-400 font-semibold">100% Raw Human Hair</span>
+<h1 className="text-3xl md:text-4xl font-bold tracking-tight text-white">{title}</h1>
+<ProductRatingSummary slug={slug} count={ratingStats.count} highestStars={ratingStats.highestStars} />
+</div>
+
+{/* Mobile Description & Overview */}
+<div className="flex lg:hidden flex-col gap-4 text-sm text-gray-300 border-y border-white/10 py-4">
+<p>{description}</p>
+{overview && <p className="text-gray-400">{overview}</p>}
+</div>
+
+<ProductPurchaseBox
+productId={slug}
+productName={title}
+productImage={galleryImages[0]?.url ?? image}
+basePrice={basePrice}
+options={options}
+variants={variants}
+/>
+</div>
+
+</article>
+</>
+);
+>>>>>>> b6b4f76 (new product design)
 };
 
 const ProductDetailsPage = ({ params }: ProductPageProps) => (
+<<<<<<< HEAD
   <div className="min-h-screen text-white px-5 py-8 sm:px-8 md:px-12 lg:px-16">
     <div className="mx-auto w-full max-w-7xl">
       {/* Static skeleton: safe to prerender, replaced once the slug resolves. */}
@@ -240,6 +316,22 @@ const ProductDetailsPage = ({ params }: ProductPageProps) => (
       </Suspense>
     </div>
   </div>
+=======
+<div className="min-h-screen text-white px-4 py-8 md:px-12 lg:px-24">
+{/* Static skeleton: safe to prerender, replaced once the slug resolves. */}
+<Suspense
+fallback={
+<>
+<Breadcrumbs slug=" " />
+<div role="status" className="text-center py-20 text-amber-400 animate-pulse">Loading...</div>
+</>
+}
+>
+{/* params and the product read both resolve inside this boundary. */}
+<ProductLoader params={params} />
+</Suspense>
+</div>
+>>>>>>> b6b4f76 (new product design)
 );
 
 const ProductLoader = async ({ params }: ProductPageProps) => {

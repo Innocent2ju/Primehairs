@@ -3,8 +3,7 @@ import { cacheLife } from "next/cache";
 import Link from "next/link";
 
 import ProductCard from "@/components/ProductCard";
-import { products, type Product } from "@/database";
-import { db } from "@/lib/drizzleconnect";
+import { getCatalogProducts } from "@/lib/catalog";
 import { getProductRatingStatsMap } from "@/lib/reviews";
 
 export const metadata: Metadata = {
@@ -16,7 +15,7 @@ export default async function ProductsPage() {
   "use cache";
   cacheLife({ stale: 10800, revalidate: 10800 });
 
-  const allProducts: Product[] = await db.select().from(products);
+  const allProducts = await getCatalogProducts();
   const ratingStats = await getProductRatingStatsMap();
 
   return (
@@ -43,7 +42,10 @@ export default async function ProductsPage() {
               title={product.title}
               image={product.image}
               slug={product.slug}
-              basePrice={product.basePrice}
+              minPrice={product.minPrice}
+              maxPrice={product.maxPrice}
+              available={product.totalAvailable}
+              category={product.categories[0]?.name}
               reviewCount={ratingStats[product.id]?.count ?? 0}
               highestStars={ratingStats[product.id]?.highestStars ?? null}
             />

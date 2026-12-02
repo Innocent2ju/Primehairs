@@ -1,14 +1,8 @@
-import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
-import { products, type Product } from "@/database";
-import { db } from "@/lib/drizzleconnect";
+import { getCatalogProductBySlug } from "@/lib/catalog";
 
 type RouteContext = { params: Promise<{ slug: string }> };
-
-// Slugs are generated from the title: lowercase words joined by single hyphens.
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const MAX_SLUG_LENGTH = 200;
 
 export async function GET(
   _request: Request,
@@ -18,31 +12,14 @@ export async function GET(
     const { slug } = await params;
 
     if (!slug?.trim()) {
-      return NextResponse.json(
-        { message: "Slug is required" },
-        { status: 400 },
-      );
+      return NextResponse.json({ message: "Slug is required" }, { status: 400 });
     }
 
-    // Normalize to the form the database stores so lookups are case-insensitive.
-    const normalized = slug.trim().toLowerCase();
-
-    if (normalized.length > MAX_SLUG_LENGTH || !SLUG_PATTERN.test(normalized)) {
-      return NextResponse.json(
-        { message: `Invalid slug: "${slug}"` },
-        { status: 400 },
-      );
-    }
-
-    const [product]: Product[] = await db
-      .select()
-      .from(products)
-      .where(eq(products.slug, normalized))
-      .limit(1);
+    const product = await getCatalogProductBySlug(slug);
 
     if (!product) {
       return NextResponse.json(
-        { message: `Product with slug "${normalized}" not found` },
+        { message: `Product with slug "${slug}" not found` },
         { status: 404 },
       );
     }

@@ -2,38 +2,43 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 
-import type { Product, ProductAttribute } from "@/database";
+import type { Category } from "@/database";
 import ImageUpload from "@/components/admin/ImageUpload";
 import { useAdminToast } from "@/components/admin/AdminToast";
+import { createProduct, updateProduct } from "@/lib/admin/actions/product";
 import {
-  createProduct,
-  updateProduct,
-} from "@/lib/admin/actions/product";
-import {
-  ADMIN_ATTRIBUTE_FIELDS,
   formatNaira,
   parseNaira,
   slugify,
+  type AdminProductDetail,
   type ProductInput,
 } from "@/lib/admin/types";
 import { cn } from "@/lib/utils";
 
 interface ProductFormProps {
-  product?: Product;
+  categories: Category[];
+  product?: AdminProductDetail;
 }
 
-interface PricingRuleDraft {
-  attribute: ProductAttribute;
-  value: string;
+interface OptionDraft {
+  name: string;
+  /** Comma-separated values, as typed by the admin. */
+  values: string;
+}
+
+interface VariantDraft {
+  /** Combination identity, e.g. "16 inches | Natural Black". */
+  key: string;
+  id: string | null;
+  optionValues: string[];
+  sku: string;
   price: string;
-}
-
-interface Validation {
-  fieldErrors: Record<string, string>;
-  rules: PricingRuleDraft[];
-  input: ProductInput | null;
+  compareAtPrice: string;
+  isActive: boolean;
+  quantity: string;
+  lowStockThreshold: string;
 }
 
 const FIELD_LIMITS = {
@@ -42,16 +47,6 @@ const FIELD_LIMITS = {
   overview: 5000,
 } as const;
 
-const LIST_PLACEHOLDERS: Record<ProductAttribute, string> = {
-  hairType: "Human Hair, Virgin Hair",
-  hairVolume: "Thin, Medium, Thick",
-  density: "150%, 180%, 200%",
-  colors: "Natural Black, Dark Brown",
-  hairLength: "12 inches, 16 inches, 20 inches",
-  laceType: "Frontal Lace, Closure Lace, Full Lace",
-  closureSizes: "13x4, 13x6, 4x4",
-};
-
 const splitList = (raw: string): string[] =>
   raw
     .split(/[,\n]/)
@@ -59,25 +54,28 @@ const splitList = (raw: string): string[] =>
     .filter(Boolean)
     .filter((item, index, all) => all.indexOf(item) === index);
 
-const joinList = (items: readonly string[] | null | undefined): string =>
-  (items ?? []).join(", ");
+const labelless = (text: string): string =>
+  text
+    .split(/\s+/)
+    .map((word) => word.replace(/[^a-z0-9]/gi, ""))
+    .filter(Boolean)
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 4);
 
-const initialDraft = (product?: Product): Record<ProductAttribute, string> => ({
-  hairType: joinList(product?.hairType),
-  hairVolume: joinList(product?.hairVolume),
-  density: joinList(product?.density),
-  colors: joinList(product?.colors),
-  hairLength: joinList(product?.hairLength),
-  laceType: joinList(product?.laceType),
-  closureSizes: joinList(product?.closureSizes),
-});
+const variantKey = (values: readonly string[]): string =>
+  values.length === 0 ? "Standard" : values.join(" | ");
 
-const initialRules = (product?: Product): PricingRuleDraft[] =>
-  (product?.attributePricing ?? []).map((rule) => ({
-    attribute: rule.attribute,
-    value: rule.value,
-    price: Number(rule.price).toFixed(2),
-  }));
+const cartesian = (groups: readonly string[][]): string[][] => {
+  if (groups.length === 0) return [[]];
+
+  return groups.reduce<string[][]>(
+    (acc, group) =>
+      acc.flatMap((prefix) => group.map((value) => [...prefix, value])),
+    [[]],
+  );
+};
 
 const labelClassName =
   "block text-[11px] font-semibold uppercase tracking-wider text-light-gray/70";
@@ -104,88 +102,141 @@ const Section = ({
   </section>
 );
 
-export default function ProductForm({ product }: ProductFormProps) {
+const initialOptions = (product?: AdminProductDetail): OptionDraft[] =>
+  (product?.options ?? []).map((option) => ({
+    name: option.name,
+    values: option.values.map((value) => value.value).join(", "),
+  }));
+
+const initialVariants = (product?: AdminProductDetail): VariantDraft[] =>
+  (product?.variants ?? []).map((variant) => ({
+    key: variantKey(variant.optionValues),
+    id: variant.id,
+    optionValues: variant.optionValues,
+    sku: variant.sku,
+    price: variant.price,
+    compareAtPrice: variant.compareAtPrice ?? "",
+    isActive: variant.isActive,
+    quantity: String(variant.quantity),
+    lowStockThreshold: String(variant.lowStockThreshold),
+  }));
+
+const initialImages = (product?: AdminProductDetail): string[] => {
+  if (!product) return [];
+  const ordered = [...product.images]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((image) => image.url);
+  const unique = [product.product.image, ...ordered].filter(
+    (url, index, all) => Boolean(url) && all.indexOf(url) === index,
+  );
+  return unique;
+};
+
+export default function ProductForm({ categories, product }: ProductFormProps) {
   const isEditing = Boolean(product);
 
-  const [title, setTitle] = useState(product?.title ?? "");
-  const [description, setDescription] = useState(product?.description ?? "");
-  const [overview, setOverview] = useState(product?.overview ?? "");
+  const [title, setTitle] = useState(product?.product.title ?? "");
+  const [description, setDescription] = useState(
+    product?.product.description ?? "",
+  );
+  const [overview, setOverview] = useState(product?.product.overview ?? "");
   const [basePrice, setBasePrice] = useState(
-    product ? Number(product.basePrice).toFixed(2) : "",
+    product?.product.basePrice ? Number(product.product.basePrice).toFixed(2) : "",
   );
-  const [tags, setTags] = useState(joinList(product?.tags));
-
-  const [images, setImages] = useState<string[]>(() => {
-    if (!product) return [];
-    return [product.image, ...(product.variants ?? [])].filter(
-      (url, index, all) => Boolean(url) && all.indexOf(url) === index,
-    );
-  });
-
-  const [attributes, setAttributes] = useState<Record<ProductAttribute, string>>(
-    () => initialDraft(product),
+  const [tags, setTags] = useState((product?.product.tags ?? []).join(", "));
+  const [isActive, setIsActive] = useState(product?.product.isActive ?? true);
+  const [categoryIds, setCategoryIds] = useState<string[]>(
+    product?.categoryIds ?? [],
   );
-
-  const [rules, setRules] = useState<PricingRuleDraft[]>(() => initialRules(product));
+  const [images, setImages] = useState<string[]>(() => initialImages(product));
+  const [options, setOptions] = useState<OptionDraft[]>(() =>
+    initialOptions(product),
+  );
+  const [variants, setVariants] = useState<VariantDraft[]>(() =>
+    initialVariants(product),
+  );
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const toast = useAdminToast();
 
-  const parsedOptions = useMemo<Record<ProductAttribute, string[]>>(
-    () => ({
-      hairType: splitList(attributes.hairType),
-      hairVolume: splitList(attributes.hairVolume),
-      density: splitList(attributes.density),
-      colors: splitList(attributes.colors),
-      hairLength: splitList(attributes.hairLength),
-      laceType: splitList(attributes.laceType),
-      closureSizes: splitList(attributes.closureSizes),
-    }),
-    [attributes],
+  const parsedOptions = useMemo(
+    () =>
+      options
+        .map((option) => ({
+          name: option.name.trim(),
+          values: splitList(option.values),
+        }))
+        .filter((option) => option.name.length > 0 && option.values.length > 0),
+    [options],
   );
 
-  const optionsFor = (attribute: ProductAttribute) => parsedOptions[attribute];
+  const basePriceValue = basePrice.trim() === "" ? null : parseNaira(basePrice);
 
-  const basePriceValue = parseNaira(basePrice);
-
-  // Mirrors the storefront: unit price = base price + every matching rule.
-  const previewPrice = useMemo(() => {
-    if (basePriceValue === null) return null;
-    const heaviest = [...rules].sort((a, b) => {
-      const priceA = parseNaira(a.price) ?? 0;
-      const priceB = parseNaira(b.price) ?? 0;
-      return priceB - priceA;
-    })[0];
-    const rulePrice = heaviest ? parseNaira(heaviest.price) : null;
-    return basePriceValue + (rulePrice ?? 0);
-  }, [basePriceValue, rules]);
-
-  const setAttributeList = (attribute: ProductAttribute, raw: string) => {
-    setAttributes((current) => ({ ...current, [attribute]: raw }));
+  const toggleCategory = (id: string) => {
+    setCategoryIds((current) =>
+      current.includes(id)
+        ? current.filter((categoryId) => categoryId !== id)
+        : [...current, id],
+    );
   };
 
-  const updateRule = (index: number, patch: Partial<PricingRuleDraft>) => {
-    setRules((current) =>
-      current.map((rule, position) =>
-        position === index ? { ...rule, ...patch } : rule,
+  const updateOption = (index: number, patch: Partial<OptionDraft>) => {
+    setOptions((current) =>
+      current.map((option, position) =>
+        position === index ? { ...option, ...patch } : option,
       ),
     );
   };
 
-  const addRule = () => {
-    const candidate = ADMIN_ATTRIBUTE_FIELDS.find(
-      ({ key }) => optionsFor(key).length > 0,
-    );
-    if (!candidate) return;
-    const firstValue = optionsFor(candidate.key)[0] ?? "";
-    setRules((current) => [
-      ...current,
-      { attribute: candidate.key, value: firstValue, price: "0.00" },
-    ]);
+  const generateVariants = () => {
+    if (parsedOptions.some((option) => option.values.length === 0)) {
+      toast.show("Give every option at least one value first.", "error");
+      return;
+    }
+
+    const combos = cartesian(parsedOptions.map((option) => option.values));
+    const existing = new Map(variants.map((variant) => [variant.key, variant]));
+    const titleInitials = labelless(title) || "ITEM";
+
+    const next = combos.map<VariantDraft>((values) => {
+      const key = variantKey(values);
+      const match = existing.get(key);
+
+      if (match) {
+        return { ...match, key, optionValues: values };
+      }
+
+      const sku = ["PH", titleInitials, ...values.map(labelless)]
+        .filter(Boolean)
+        .join("-")
+        .slice(0, 64);
+
+      return {
+        key,
+        id: null,
+        optionValues: values,
+        sku,
+        price: basePriceValue !== null ? basePriceValue.toFixed(2) : "",
+        compareAtPrice: "",
+        isActive: true,
+        quantity: "0",
+        lowStockThreshold: "3",
+      };
+    });
+
+    setVariants(next);
   };
 
-  const validate = (): Validation => {
+  const updateVariant = (index: number, patch: Partial<VariantDraft>) => {
+    setVariants((current) =>
+      current.map((variant, position) =>
+        position === index ? { ...variant, ...patch } : variant,
+      ),
+    );
+  };
+
+  const validate = (): { input: ProductInput | null; errors: Record<string, string> } => {
     const errors: Record<string, string> = {};
     const nextTitle = title.trim();
     const nextDescription = description.trim();
@@ -199,56 +250,72 @@ export default function ProductForm({ product }: ProductFormProps) {
 
     if (!nextDescription) errors.description = "A description is required.";
     if (!nextOverview) errors.overview = "An overview is required.";
-    if (images.length === 0) errors.image = "Upload at least one image.";
-    if (basePriceValue === null || basePriceValue <= 0) {
-      errors.basePrice = "Enter a base price greater than ₦0.";
+    if (images.length === 0) errors.images = "Upload at least one image.";
+    if (basePrice.trim() !== "" && basePriceValue === null) {
+      errors.basePrice = "Enter a valid amount or leave it blank.";
+    }
+    if (variants.length === 0) {
+      errors.variants = "Add at least one purchasable variant.";
     }
 
-    const cleanRules: PricingRuleDraft[] = [];
-
-    rules.forEach((rule, index) => {
-      const price = parseNaira(rule.price);
-      const options = optionsFor(rule.attribute);
-
-      if (!rule.value || !options.includes(rule.value)) {
-        errors[`rule-${index}`] = "Choose an option listed for this attribute.";
-        return;
+    variants.forEach((variant, index) => {
+      if (!variant.sku.trim()) {
+        errors[`sku-${index}`] = "Every variant needs a SKU.";
       }
+      const price = parseNaira(variant.price);
       if (price === null || price <= 0) {
-        errors[`rule-${index}`] = "The rule price must be greater than ₦0.";
-        return;
+        errors[`price-${index}`] = "Enter a price greater than ₦0.";
       }
-      cleanRules.push({ ...rule, price: price.toFixed(2) });
+      if (
+        variant.compareAtPrice.trim() !== "" &&
+        parseNaira(variant.compareAtPrice) === null
+      ) {
+        errors[`price-${index}`] = "The compare-at price is not valid.";
+      }
+      const quantity = Number(variant.quantity);
+      if (!Number.isInteger(quantity) || quantity < 0) {
+        errors[`quantity-${index}`] = "Stock must be a whole number.";
+      }
+      const threshold = Number(variant.lowStockThreshold);
+      if (!Number.isInteger(threshold) || threshold < 0) {
+        errors[`threshold-${index}`] = "Low-stock level must be a whole number.";
+      }
+      if (variant.optionValues.length !== parsedOptions.length) {
+        errors[`options-${index}`] = "Refresh variants to match the options.";
+      }
     });
 
     setFieldErrors(errors);
 
-    if (Object.keys(errors).length > 0) {
-      return { fieldErrors: errors, rules, input: null };
-    }
+    if (Object.keys(errors).length > 0) return { input: null, errors };
 
     return {
-      fieldErrors: {},
-      rules,
+      errors: {},
       input: {
         title: nextTitle,
         description: nextDescription,
         overview: nextOverview,
-        image: images[0],
-        variants: images.slice(1),
-        hairType: parsedOptions.hairType,
-        hairVolume: parsedOptions.hairVolume,
-        density: parsedOptions.density,
-        colors: parsedOptions.colors,
-        hairLength: parsedOptions.hairLength,
-        laceType: parsedOptions.laceType,
-        closureSizes: parsedOptions.closureSizes,
+        images,
         tags: splitList(tags),
-        basePrice: (basePriceValue ?? 0).toFixed(2),
-        attributePricing: cleanRules.map((rule) => ({
-          attribute: rule.attribute,
-          value: rule.value,
-          price: rule.price,
+        basePrice: basePriceValue === null ? null : basePriceValue.toFixed(2),
+        isActive,
+        categoryIds,
+        options: parsedOptions.map((option) => ({
+          name: option.name,
+          values: option.values,
+        })),
+        variants: variants.map((variant) => ({
+          id: variant.id,
+          sku: variant.sku.trim(),
+          price: (parseNaira(variant.price) ?? 0).toFixed(2),
+          compareAtPrice:
+            variant.compareAtPrice.trim() === ""
+              ? null
+              : (parseNaira(variant.compareAtPrice) ?? 0).toFixed(2),
+          isActive: variant.isActive,
+          quantity: Number(variant.quantity),
+          lowStockThreshold: Number(variant.lowStockThreshold),
+          optionValues: variant.optionValues,
         })),
       },
     };
@@ -270,7 +337,7 @@ export default function ProductForm({ product }: ProductFormProps) {
 
     try {
       const result = product
-        ? await updateProduct(product.id, input)
+        ? await updateProduct(product.product.id, input)
         : await createProduct(input);
 
       if (result.status === "error") {
@@ -299,7 +366,15 @@ export default function ProductForm({ product }: ProductFormProps) {
     }
   };
 
-  const slugPreview = slugify(title) || "auto-generated-slug";
+  const slugPreview = product?.product.slug ?? (slugify(title) || "auto-generated-slug");
+  const maxPrice = variants.reduce((max, variant) => {
+    const price = parseNaira(variant.price);
+    return price !== null && price > max ? price : max;
+  }, 0);
+  const totalStock = variants.reduce(
+    (total, variant) => total + (Number(variant.quantity) || 0),
+    0,
+  );
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
@@ -319,6 +394,7 @@ export default function ProductForm({ product }: ProductFormProps) {
             />
             <p className="text-[11px] text-light-gray/50">
               URL slug: <span className="text-gold">/{slugPreview}</span>
+              {isEditing ? " (unchanged when the title changes)" : null}
             </p>
             {fieldErrors.title ? (
               <p className="text-xs text-red-400">{fieldErrors.title}</p>
@@ -362,14 +438,14 @@ export default function ProductForm({ product }: ProductFormProps) {
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="product-price" className={labelClassName}>
-              Base Price (₦)
+              Display Price (₦)
             </label>
             <input
               id="product-price"
               inputMode="decimal"
               value={basePrice}
               onChange={(event) => setBasePrice(event.target.value)}
-              placeholder="45000.00"
+              placeholder="Optional — used for “from ₦…” labels"
               className={inputClassName}
             />
             {fieldErrors.basePrice ? (
@@ -390,7 +466,57 @@ export default function ProductForm({ product }: ProductFormProps) {
             />
             <p className="text-[11px] text-light-gray/50">Comma separated.</p>
           </div>
+
+          <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-black/20 px-4 py-3 md:col-span-2">
+            <input
+              type="checkbox"
+              checked={isActive}
+              onChange={(event) => setIsActive(event.target.checked)}
+              className="size-4 accent-[#D4AF37]"
+            />
+            <span className="text-sm text-white">
+              Live on the storefront
+              <span className="block text-[11px] text-light-gray/60">
+                Inactive products stay in the admin but are hidden from shoppers.
+              </span>
+            </span>
+          </label>
         </div>
+      </Section>
+
+      <Section title="Categories" description="Choose every collection this product belongs to.">
+        {categories.length === 0 ? (
+          <p className="text-sm text-light-gray/60">No categories are configured.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {categories.map((category) => {
+              const checked = categoryIds.includes(category.id);
+
+              return (
+                <label
+                  key={category.id}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors",
+                    checked
+                      ? "border-gold/60 bg-gold/10 text-white"
+                      : "border-white/10 text-light-gray hover:border-white/25",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleCategory(category.id)}
+                    className="size-4 accent-[#D4AF37]"
+                  />
+                  {category.name}
+                </label>
+              );
+            })}
+          </div>
+        )}
+        {fieldErrors.categories ? (
+          <p className="mt-2 text-xs text-red-400">{fieldErrors.categories}</p>
+        ) : null}
       </Section>
 
       <Section
@@ -398,145 +524,254 @@ export default function ProductForm({ product }: ProductFormProps) {
         description="The first image is the main photo; the rest become the gallery."
       >
         <ImageUpload value={images} onChange={setImages} disabled={isSubmitting} />
-        {fieldErrors.image ? (
-          <p className="mt-2 text-xs text-red-400">{fieldErrors.image}</p>
+        {fieldErrors.images ? (
+          <p className="mt-2 text-xs text-red-400">{fieldErrors.images}</p>
         ) : null}
       </Section>
 
       <Section
-        title="Hair Attributes"
-        description="Comma separated options. Leave an attribute empty if it does not apply."
+        title="Options"
+        description="Shoppers pick one value from each option. Values are comma separated."
       >
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {ADMIN_ATTRIBUTE_FIELDS.map(({ key, label }) => (
-            <div key={key} className="flex flex-col gap-1.5">
-              <label htmlFor={`attribute-${key}`} className={labelClassName}>
-                {label}
-              </label>
-              <input
-                id={`attribute-${key}`}
-                value={attributes[key]}
-                onChange={(event) => setAttributeList(key, event.target.value)}
-                placeholder={LIST_PLACEHOLDERS[key]}
-                className={inputClassName}
-              />
-              <p className="text-[11px] text-light-gray/50">
-                {optionsFor(key).length} option
-                {optionsFor(key).length === 1 ? "" : "s"}
-              </p>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        title="Attribute Pricing"
-        description="Storefront price = base price + every matching rule."
-      >
-        {previewPrice !== null ? (
-          <p className="mb-4 rounded-lg border border-gold/20 bg-gold/5 px-4 py-3 text-xs text-light-gray">
-            Base {formatNaira(basePriceValue ?? 0)} · highest configuration{" "}
-            <span className="font-semibold text-gold">{formatNaira(previewPrice)}</span>
-          </p>
-        ) : null}
-
-        {rules.length === 0 ? (
+        {options.length === 0 ? (
           <p className="text-sm text-light-gray/60">
-            No rules yet — every configuration uses the base price.
+            No options — this product is sold as a single variant.
           </p>
         ) : (
           <ul className="flex flex-col gap-3">
-            {rules.map((rule, index) => {
-              const options = optionsFor(rule.attribute);
-
-              return (
-                <li
-                  key={index}
-                  className="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-black/20 p-3 sm:grid-cols-[1fr_1fr_140px_auto] sm:items-end"
-                >
-                  <div className="flex flex-col gap-1.5">
-                    <label className={labelClassName}>Attribute</label>
-                    <select
-                      aria-label={`Rule ${index + 1} attribute`}
-                      value={rule.attribute}
-                      onChange={(event) => {
-                        const attribute = event.target.value as ProductAttribute;
-                        updateRule(index, {
-                          attribute,
-                          value: optionsFor(attribute)[0] ?? "",
-                        });
-                      }}
-                      className={inputClassName}
-                    >
-                      {ADMIN_ATTRIBUTE_FIELDS.map((field) => (
-                        <option key={field.key} value={field.key}>
-                          {field.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className={labelClassName}>Option</label>
-                    <select
-                      aria-label={`Rule ${index + 1} option`}
-                      value={rule.value}
-                      onChange={(event) => updateRule(index, { value: event.target.value })}
-                      className={inputClassName}
-                      disabled={options.length === 0}
-                    >
-                      {options.length === 0 ? (
-                        <option value="">No options for this attribute</option>
-                      ) : null}
-                      {options.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label className={labelClassName}>Add Price (₦)</label>
-                    <input
-                      aria-label={`Rule ${index + 1} additional price in naira`}
-                      inputMode="decimal"
-                      value={rule.price}
-                      onChange={(event) => updateRule(index, { price: event.target.value })}
-                      className={inputClassName}
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRules((current) => current.filter((_, position) => position !== index))
+            {options.map((option, index) => (
+              <li
+                key={index}
+                className="grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-black/20 p-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <label className={labelClassName}>Option name</label>
+                  <input
+                    aria-label={`Option ${index + 1} name`}
+                    value={option.name}
+                    onChange={(event) =>
+                      updateOption(index, { name: event.target.value })
                     }
-                    aria-label="Remove pricing rule"
-                    className="flex h-10 w-10 cursor-pointer items-center justify-center self-end rounded-lg border border-white/10 text-light-gray transition-colors hover:border-red-500/40 hover:text-red-400"
-                  >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                  </button>
-
-                  {fieldErrors[`rule-${index}`] ? (
-                    <p className="text-xs text-red-400 sm:col-span-4">
-                      {fieldErrors[`rule-${index}`]}
-                    </p>
-                  ) : null}
-                </li>
-              );
-            })}
+                    placeholder="Length"
+                    className={inputClassName}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className={labelClassName}>Values</label>
+                  <input
+                    aria-label={`Option ${index + 1} values`}
+                    value={option.values}
+                    onChange={(event) =>
+                      updateOption(index, { values: event.target.value })
+                    }
+                    placeholder="16 inches, 18 inches, 20 inches"
+                    className={inputClassName}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOptions((current) =>
+                      current.filter((_, position) => position !== index),
+                    )
+                  }
+                  aria-label="Remove option"
+                  className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-light-gray transition-colors hover:border-red-500/40 hover:text-red-400"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
           </ul>
         )}
 
-        <button
-          type="button"
-          onClick={addRule}
-          className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gold/40 px-4 py-2 text-sm font-semibold text-gold transition-colors hover:bg-gold/10"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          Add pricing rule
-        </button>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() =>
+              setOptions((current) => [...current, { name: "", values: "" }])
+            }
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-white/15 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/5"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Add option
+          </button>
+          <button
+            type="button"
+            onClick={generateVariants}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gold/40 px-4 py-2 text-sm font-semibold text-gold transition-colors hover:bg-gold/10"
+          >
+            <RefreshCw className="size-4" aria-hidden="true" />
+            Generate variants
+          </button>
+        </div>
+        {fieldErrors.options ? (
+          <p className="mt-2 text-xs text-red-400">{fieldErrors.options}</p>
+        ) : null}
+      </Section>
+
+      <Section
+        title="Variants & Inventory"
+        description="One row per purchasable combination. Stock is per variant."
+      >
+        <div className="mb-4 flex flex-wrap gap-4 text-xs text-light-gray/60">
+          <span>
+            {variants.length} variant{variants.length === 1 ? "" : "s"}
+          </span>
+          <span>{totalStock} unit{totalStock === 1 ? "" : "s"} in stock</span>
+          {maxPrice > 0 ? <span>Top price {formatNaira(maxPrice)}</span> : null}
+        </div>
+
+        {fieldErrors.variants ? (
+          <p className="text-xs text-red-400">{fieldErrors.variants}</p>
+        ) : null}
+
+        {variants.length === 0 ? (
+          <p className="text-sm text-light-gray/60">
+            Add options and generate variants, or add a single variant for a
+            one-size product.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="text-[10px] uppercase tracking-[0.16em] text-light-gray/50">
+                <tr>
+                  <th scope="col" className="px-2 py-2 font-semibold">Combination</th>
+                  <th scope="col" className="px-2 py-2 font-semibold">SKU</th>
+                  <th scope="col" className="px-2 py-2 font-semibold">Price (₦)</th>
+                  <th scope="col" className="px-2 py-2 font-semibold">Compare at</th>
+                  <th scope="col" className="px-2 py-2 font-semibold">Stock</th>
+                  <th scope="col" className="px-2 py-2 font-semibold">Low at</th>
+                  <th scope="col" className="px-2 py-2 font-semibold">Active</th>
+                  <th scope="col" className="px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {variants.map((variant, index) => (
+                  <tr key={variant.key} className="align-top">
+                    <td className="px-2 py-2 text-xs text-light-gray">
+                      {variant.key}
+                      {variant.id ? null : (
+                        <span className="ml-2 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-gold">
+                          New
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        aria-label={`Variant ${index + 1} SKU`}
+                        value={variant.sku}
+                        onChange={(event) =>
+                          updateVariant(index, { sku: event.target.value })
+                        }
+                        className={cn(inputClassName, "px-2 py-1.5 text-xs")}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        aria-label={`Variant ${index + 1} price`}
+                        inputMode="decimal"
+                        value={variant.price}
+                        onChange={(event) =>
+                          updateVariant(index, { price: event.target.value })
+                        }
+                        className={cn(inputClassName, "w-24 px-2 py-1.5 text-xs")}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        aria-label={`Variant ${index + 1} compare-at price`}
+                        inputMode="decimal"
+                        value={variant.compareAtPrice}
+                        onChange={(event) =>
+                          updateVariant(index, {
+                            compareAtPrice: event.target.value,
+                          })
+                        }
+                        className={cn(inputClassName, "w-24 px-2 py-1.5 text-xs")}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        aria-label={`Variant ${index + 1} stock`}
+                        inputMode="numeric"
+                        value={variant.quantity}
+                        onChange={(event) =>
+                          updateVariant(index, { quantity: event.target.value })
+                        }
+                        className={cn(inputClassName, "w-20 px-2 py-1.5 text-xs")}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        aria-label={`Variant ${index + 1} low-stock level`}
+                        inputMode="numeric"
+                        value={variant.lowStockThreshold}
+                        onChange={(event) =>
+                          updateVariant(index, {
+                            lowStockThreshold: event.target.value,
+                          })
+                        }
+                        className={cn(inputClassName, "w-16 px-2 py-1.5 text-xs")}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Variant ${index + 1} active`}
+                        checked={variant.isActive}
+                        onChange={(event) =>
+                          updateVariant(index, { isActive: event.target.checked })
+                        }
+                        className="mt-2 size-4 accent-[#D4AF37]"
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVariants((current) =>
+                            current.filter((_, position) => position !== index),
+                          )
+                        }
+                        aria-label="Remove variant"
+                        className="mt-1 cursor-pointer rounded-md border border-white/10 p-1.5 text-light-gray transition-colors hover:border-red-500/40 hover:text-red-400"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {(Object.entries(fieldErrors) as Array<[string, string]>).filter(
+          ([key]) =>
+            key.startsWith("sku-") ||
+            key.startsWith("price-") ||
+            key.startsWith("quantity-") ||
+            key.startsWith("threshold-") ||
+            key.startsWith("options-"),
+        ).length > 0 ? (
+          <ul className="mt-3 flex flex-col gap-1">
+            {(Object.entries(fieldErrors) as Array<[string, string]>)
+              .filter(
+                ([key]) =>
+                  key.startsWith("sku-") ||
+                  key.startsWith("price-") ||
+                  key.startsWith("quantity-") ||
+                  key.startsWith("threshold-") ||
+                  key.startsWith("options-"),
+              )
+              .map(([key, message]) => (
+                <li key={key} className="text-xs text-red-400">
+                  Row {Number(key.split("-")[1]) + 1}: {message}
+                </li>
+              ))}
+          </ul>
+        ) : null}
       </Section>
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

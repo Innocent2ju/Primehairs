@@ -55,7 +55,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         name: item.name,
         quantity: item.quantity,
         unitPriceKobo: item.unitPriceKobo,
-        attributes: item.attributes,
+        variantLabel: item.variantLabel,
+        sku: item.sku,
       })),
     });
   } catch (error) {

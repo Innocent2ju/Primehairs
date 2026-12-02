@@ -1,16 +1,20 @@
-import { inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import {
+  inventory,
+  productOptions,
+  productOptionValues,
   products,
-  type OrderProductDetails,
-  type Product,
-  type ProductAttribute,
+  productVariants,
+  variantOptionValues,
 } from "@/database";
 import { getDeliverySettings } from "@/lib/delivery-config";
 import { deliveryFeeFor } from "@/lib/delivery-settings";
+import { reserveStock, releaseReservations, type StockLine } from "@/lib/inventory";
 import { db } from "@/lib/drizzleconnect";
 import {
+  createPaymentReference,
   EMAIL_PATTERN,
   initializeTransaction,
   MAX_CART_ITEMS,
@@ -21,21 +25,9 @@ import {
   type CheckoutMetadataItem,
 } from "@/lib/paystack";
 
-const ATTRIBUTE_KEYS: readonly ProductAttribute[] = [
-  "hairType",
-  "hairVolume",
-  "density",
-  "colors",
-  "hairLength",
-  "laceType",
-  "closureSizes",
-];
-
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PHONE_PATTERN = /^[+()\d\s-]{7,20}$/;
-
-type SelectedAttributes = Partial<Record<ProductAttribute, string>>;
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
@@ -45,42 +37,11 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 const fail = (message: string, status = 400) =>
   NextResponse.json({ message }, { status });
 
-const parseSelectedAttributes = (
-  value: unknown,
-): SelectedAttributes | null => {
-  if (value === undefined || value === null) return {};
-
-  const record = asRecord(value);
-
-  if (!record) return null;
-
-  const attributes: SelectedAttributes = {};
-
-  for (const [key, raw] of Object.entries(record)) {
-    if (!ATTRIBUTE_KEYS.includes(key as ProductAttribute)) return null;
-    if (typeof raw !== "string") return null;
-
-    const trimmed = raw.trim();
-
-    if (trimmed.length === 0 || trimmed.length > 100) return null;
-
-    attributes[key as ProductAttribute] = trimmed;
-  }
-
-  return attributes;
-};
-
-const buildDetails = (
-  attributes: SelectedAttributes,
-  lineTotalKobo: number,
-): OrderProductDetails => ({
-  hairType: attributes.hairType ?? "Standard",
-  texture: attributes.hairVolume ?? "Standard",
-  density: attributes.density ?? "Standard",
-  color: attributes.colors ?? "Standard",
-  length: attributes.hairLength ?? "Standard",
-  price: (lineTotalKobo / 100).toFixed(2),
-});
+interface RequestedLine {
+  identifier: string;
+  variantId: string | null;
+  quantity: number;
+}
 
 export async function POST(request: Request): Promise<NextResponse> {
   const body = asRecord(await request.json().catch(() => null));
@@ -142,19 +103,23 @@ export async function POST(request: Request): Promise<NextResponse> {
     return fail(`Your cart must contain between 1 and ${MAX_CART_ITEMS} items.`);
   }
 
-  const requested: Array<{
-    identifier: string;
-    quantity: number;
-    attributes: SelectedAttributes;
-  }> = [];
+  const requested: RequestedLine[] = [];
 
   for (const rawItem of body.items) {
     const item = asRecord(rawItem);
     const identifier =
       item && typeof item.productId === "string" ? item.productId.trim() : "";
     const quantity = item?.quantity;
+    const variantId =
+      item && typeof item.variantId === "string" && item.variantId.trim()
+        ? item.variantId.trim()
+        : null;
 
     if (!identifier) return fail("Every cart item needs a product id.");
+
+    if (variantId && !UUID_PATTERN.test(variantId)) {
+      return fail("A cart item has an invalid variant.");
+    }
 
     if (
       typeof quantity !== "number" ||
@@ -165,11 +130,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return fail(`Quantity must be a whole number between 1 and ${MAX_QUANTITY}.`);
     }
 
-    const attributes = parseSelectedAttributes(item?.selectedAttributes);
-
-    if (!attributes) return fail("A cart item has invalid options.");
-
-    requested.push({ identifier, quantity, attributes });
+    requested.push({ identifier, variantId, quantity });
   }
 
   const identifiers = [...new Set(requested.map((item) => item.identifier))];
@@ -177,21 +138,22 @@ export async function POST(request: Request): Promise<NextResponse> {
     UUID_PATTERN.test(identifier),
   );
 
-  // Cart lines normally carry the slug; accepting the id too keeps the API
-  // usable for callers that hold the product row.
-  const rows: Product[] = await db
+  const rows = await db
     .select()
     .from(products)
     .where(
-      uuidIdentifiers.length > 0
-        ? or(
-            inArray(products.slug, identifiers),
-            inArray(products.id, uuidIdentifiers),
-          )
-        : inArray(products.slug, identifiers),
+      and(
+        eq(products.isActive, true),
+        uuidIdentifiers.length > 0
+          ? or(
+              inArray(products.slug, identifiers),
+              inArray(products.id, uuidIdentifiers),
+            )
+          : inArray(products.slug, identifiers),
+      ),
     );
 
-  const byIdentifier = new Map<string, Product>();
+  const byIdentifier = new Map<string, (typeof rows)[number]>();
 
   for (const product of rows) {
     byIdentifier.set(product.slug, product);
@@ -199,6 +161,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const metadataItems: CheckoutMetadataItem[] = [];
+  const stockLines: StockLine[] = [];
   let itemsSubtotalKobo = 0;
 
   for (const item of requested) {
@@ -208,52 +171,96 @@ export async function POST(request: Request): Promise<NextResponse> {
       return fail(`Product "${item.identifier}" is no longer available.`);
     }
 
-    for (const [key, value] of Object.entries(item.attributes)) {
-      const attribute = key as ProductAttribute;
+    const variantRows = await db
+      .select({
+        id: productVariants.id,
+        sku: productVariants.sku,
+        price: productVariants.price,
+        quantity: inventory.quantity,
+        reserved: inventory.reserved,
+      })
+      .from(productVariants)
+      .leftJoin(inventory, eq(inventory.variantId, productVariants.id))
+      .where(
+        and(
+          eq(productVariants.productId, product.id),
+          eq(productVariants.isActive, true),
+          item.variantId ? eq(productVariants.id, item.variantId) : undefined,
+        ),
+      );
 
-      if (!product[attribute].includes(value)) {
-        return fail(`Invalid ${attribute} option for ${product.title}.`);
-      }
+    if (variantRows.length === 0) {
+      return fail(`${product.title} is no longer available in that option.`);
     }
 
-    const basePriceKobo = toKobo(product.basePrice);
-    const optionsKobo = product.attributePricing.reduce(
-      (total, rule) =>
-        item.attributes[rule.attribute] === rule.value
-          ? total + toKobo(rule.price)
-          : total,
-      0,
-    );
-    const unitPriceKobo = basePriceKobo + optionsKobo;
-    const lineTotalKobo = unitPriceKobo * item.quantity;
+    if (variantRows.length > 1) {
+      return fail(`Choose an option for ${product.title} before paying.`);
+    }
 
-    if (lineTotalKobo <= 0) {
+    const variant = variantRows[0];
+    const available = Math.max(
+      0,
+      (variant.quantity ?? 0) - (variant.reserved ?? 0),
+    );
+
+    if (available < item.quantity) {
+      return fail(
+        `${product.title} only has ${available} left in that option.`,
+      );
+    }
+
+    const unitPriceKobo = toKobo(variant.price);
+
+    if (unitPriceKobo <= 0) {
       return fail(`${product.title} does not have a valid price.`);
     }
 
-    itemsSubtotalKobo += lineTotalKobo;
+    const optionRows = await db
+      .select({
+        name: productOptions.name,
+        value: productOptionValues.value,
+      })
+      .from(variantOptionValues)
+      .innerJoin(
+        productOptionValues,
+        eq(productOptionValues.id, variantOptionValues.optionValueId),
+      )
+      .innerJoin(
+        productOptions,
+        eq(productOptions.id, productOptionValues.optionId),
+      )
+      .where(eq(variantOptionValues.variantId, variant.id))
+      .orderBy(productOptions.sortOrder, productOptionValues.sortOrder);
+
+    const variantLabel =
+      optionRows.length > 0
+        ? optionRows.map((option) => option.value).join(" / ")
+        : "Standard";
+
+    itemsSubtotalKobo += unitPriceKobo * item.quantity;
+    stockLines.push({ variantId: variant.id, quantity: item.quantity });
 
     metadataItems.push({
       productId: product.id,
+      variantId: variant.id,
       name: product.title,
+      variantLabel,
+      sku: variant.sku,
       quantity: item.quantity,
       unitPriceKobo,
-      attributes: item.attributes,
-      details: buildDetails(item.attributes, lineTotalKobo),
     });
   }
 
   const deliveryFeeNaira = deliveryFeeFor(settings, deliveryType);
   const deliveryFeeKobo = Math.round(deliveryFeeNaira * 100);
-  const totalNaira = itemsSubtotalKobo / 100 + deliveryFeeNaira;
-  const amountKobo = Math.round(totalNaira * 100);
+  const amountKobo = itemsSubtotalKobo + deliveryFeeKobo;
 
   if (amountKobo <= 0) {
     return fail("The order total must be greater than zero.");
   }
 
   const metadata: CheckoutMetadata = {
-    version: 2,
+    version: 3,
     expectedAmountKobo: amountKobo,
     itemsSubtotalKobo,
     deliveryFeeKobo,
@@ -271,22 +278,40 @@ export async function POST(request: Request): Promise<NextResponse> {
     process.env.NEXT_PUBLIC_BASE_URL || new URL(request.url).origin
   ).replace(/\/+$/, "");
 
+  // Hold the stock first so two simultaneous checkouts cannot buy the last unit.
+  const reference = createPaymentReference();
+  const reserved = await reserveStock(stockLines, reference);
+
+  if (!reserved.ok) {
+    return fail(reserved.message, 409);
+  }
+
   try {
-    const { authorization_url, reference } = await initializeTransaction({
-      email,
-      amountKobo,
-      callbackUrl: `${baseUrl}/checkout/callback`,
-      metadata,
-    });
+    const { authorization_url, reference: confirmedReference } =
+      await initializeTransaction({
+        email,
+        amountKobo,
+        callbackUrl: `${baseUrl}/checkout/callback`,
+        metadata,
+        reference,
+      });
+
+    if (confirmedReference !== reference) {
+      // Paystack should echo our reference; if it does not, move the holds.
+      await releaseReservations(reference);
+      await reserveStock(stockLines, confirmedReference);
+    }
 
     return NextResponse.json({
       authorization_url,
-      reference,
+      reference: confirmedReference,
       amountKobo,
       deliveryFeeKobo,
       itemsSubtotalKobo,
     });
   } catch (error) {
+    await releaseReservations(reference);
+
     if (error instanceof PaystackError) {
       return fail(error.message, error.status);
     }

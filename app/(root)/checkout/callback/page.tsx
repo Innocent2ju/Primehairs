@@ -4,25 +4,15 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 
-import type { ProductAttribute } from "@/database";
 import { useCart } from "@/context/cart-context";
 import { type DeliveryType } from "@/lib/delivery-settings";
-
-const ATTRIBUTE_LABELS: Record<ProductAttribute, string> = {
-  hairType: "Hair Type",
-  hairVolume: "Hair Volume",
-  density: "Density",
-  colors: "Color",
-  hairLength: "Length",
-  laceType: "Lace Type",
-  closureSizes: "Closure Size",
-};
 
 interface ReceiptItem {
   name: string;
   quantity: number;
   unitPriceKobo: number;
-  attributes?: Partial<Record<ProductAttribute, string>>;
+  variantLabel?: string;
+  sku?: string;
 }
 
 interface Receipt {
@@ -58,16 +48,8 @@ const formatKobo = (value: number): string =>
     maximumFractionDigits: 2,
   })}`;
 
-const formatAttributes = (
-  attributes?: Partial<Record<ProductAttribute, string>>,
-): string =>
-  Object.entries(attributes ?? {})
-    .filter(([, value]) => typeof value === "string" && value.length > 0)
-    .map(
-      ([key, value]) =>
-        `${ATTRIBUTE_LABELS[key as ProductAttribute] ?? key}: ${value}`,
-    )
-    .join(" • ");
+const variantText = (item: ReceiptItem): string =>
+  [item.variantLabel, item.sku].filter(Boolean).join(" · ");
 
 export default function CheckoutCallbackPage() {
   const { clearCart } = useCart();
@@ -208,9 +190,9 @@ export default function CheckoutCallbackPage() {
                         {formatKobo(item.unitPriceKobo * item.quantity)}
                       </span>
                     </div>
-                    {formatAttributes(item.attributes) ? (
+                    {variantText(item) ? (
                       <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
-                        {formatAttributes(item.attributes)}
+                        {variantText(item)}
                       </p>
                     ) : null}
                     <p className="mt-1 text-[11px] text-gray-500">

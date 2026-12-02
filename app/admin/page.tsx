@@ -81,7 +81,11 @@ export default async function AdminOverviewPage() {
         <MetricCard
           label="Total Products"
           value={metrics.totalProducts.toLocaleString("en-NG")}
-          hint="Listed in the catalogue"
+          hint={
+            metrics.lowStockVariants > 0
+              ? `${metrics.lowStockVariants.toLocaleString("en-NG")} variant${metrics.lowStockVariants === 1 ? "" : "s"} low on stock`
+              : "Listed in the catalogue"
+          }
           icon={Package}
         />
       </div>

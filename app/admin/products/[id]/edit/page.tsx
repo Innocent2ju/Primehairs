@@ -3,18 +3,24 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import ProductForm from "@/components/admin/forms/ProductForm";
-import { getProductById } from "@/lib/admin/queries";
+import {
+  getAdminProductDetail,
+  listAdminCategories,
+} from "@/lib/admin/queries";
 
 export default async function EditProductPage({
   params,
 }: PageProps<"/admin/products/[id]/edit">) {
   const { id } = await params;
-  const product = await getProductById(id);
+  const [product, categories] = await Promise.all([
+    getAdminProductDetail(id),
+    listAdminCategories(),
+  ]);
 
   if (!product) notFound();
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <Link
         href="/admin/products"
         className="inline-flex w-fit items-center gap-1.5 text-xs font-semibold text-light-gray/60 transition-colors hover:text-gold"
@@ -23,7 +29,7 @@ export default async function EditProductPage({
         Back to products
       </Link>
 
-      <ProductForm product={product} />
+      <ProductForm product={product} categories={categories} />
     </div>
   );
 }

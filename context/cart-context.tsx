@@ -10,25 +10,36 @@ import {
   type ReactNode,
 } from "react";
 
-import type { ProductAttribute } from "@/database";
-
+/**
+ * A cart line is exactly one product variant, because price and stock live on
+ * `product_variants` / `inventory` rather than on the product.
+ */
 export interface CartItem {
   lineKey: string;
+  /** Product slug — the checkout API accepts a slug or a uuid. */
   productId: string;
+  variantId: string;
+  /** e.g. "20 inches / Transparent Lace", the same label the server stores. */
+  variantLabel: string;
+  sku: string;
   name: string;
   image: string;
   unitPrice: number;
   quantity: number;
-  selectedAttributes: Partial<Record<ProductAttribute, string>>;
+  /** Sellable units (quantity - reserved) when the line was added. */
+  stock: number;
 }
 
 export interface AddItemInput {
   productId: string;
+  variantId: string;
+  variantLabel: string;
+  sku: string;
   name: string;
   image: string;
   unitPrice: number;
   quantity: number;
-  selectedAttributes?: Partial<Record<ProductAttribute, string>>;
+  stock: number;
 }
 
 interface CartContextValue {
@@ -45,39 +56,23 @@ interface CartContextValue {
   subtotal: number;
 }
 
-const STORAGE_KEY = "primehairs:cart:v1";
+const STORAGE_KEY = "primehairs:cart:v2";
 const MIN_QUANTITY = 1;
 const MAX_QUANTITY = 99;
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-const clampQuantity = (value: number): number => {
+const maxQuantityFor = (stock: number): number => {
+  const limit = Number.isFinite(stock) ? Math.floor(stock) : MAX_QUANTITY;
+  return Math.max(MIN_QUANTITY, Math.min(MAX_QUANTITY, limit));
+};
+
+const clampQuantity = (value: number, stock: number): number => {
   if (!Number.isFinite(value)) return MIN_QUANTITY;
-  return Math.min(MAX_QUANTITY, Math.max(MIN_QUANTITY, Math.round(value)));
-};
-
-const normalizeAttributes = (
-  attributes?: Partial<Record<ProductAttribute, string>>,
-): Partial<Record<ProductAttribute, string>> => {
-  if (!attributes) return {};
-
-  return Object.fromEntries(
-    Object.entries(attributes).filter(
-      ([, value]) => typeof value === "string" && value.length > 0,
-    ),
-  ) as Partial<Record<ProductAttribute, string>>;
-};
-
-const buildLineKey = (
-  productId: string,
-  attributes: Partial<Record<ProductAttribute, string>>,
-): string => {
-  const signature = Object.entries(attributes)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => `${key}=${value}`)
-    .join("|");
-
-  return signature ? `${productId}::${signature}` : productId;
+  return Math.min(
+    maxQuantityFor(stock),
+    Math.max(MIN_QUANTITY, Math.round(value)),
+  );
 };
 
 const isStoredCartItem = (value: unknown): value is CartItem => {
@@ -88,6 +83,9 @@ const isStoredCartItem = (value: unknown): value is CartItem => {
   return (
     typeof item.lineKey === "string" &&
     typeof item.productId === "string" &&
+    typeof item.variantId === "string" &&
+    typeof item.variantLabel === "string" &&
+    typeof item.sku === "string" &&
     typeof item.name === "string" &&
     typeof item.image === "string" &&
     typeof item.unitPrice === "number" &&
@@ -96,9 +94,9 @@ const isStoredCartItem = (value: unknown): value is CartItem => {
     typeof item.quantity === "number" &&
     Number.isInteger(item.quantity) &&
     item.quantity >= MIN_QUANTITY &&
-    (item.selectedAttributes === undefined ||
-      (typeof item.selectedAttributes === "object" &&
-        item.selectedAttributes !== null))
+    typeof item.stock === "number" &&
+    Number.isFinite(item.stock) &&
+    item.stock >= 0
   );
 };
 
@@ -113,16 +111,11 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
       if (raw) {
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          setItems(
-            parsed.filter(isStoredCartItem).map((item) => ({
-              ...item,
-              selectedAttributes: normalizeAttributes(item.selectedAttributes),
-            })),
-          );
+          setItems(parsed.filter(isStoredCartItem));
         }
       }
     } catch {
-      // Corrupt storage must never block the app from mounting.
+      // Corrupt or legacy storage must never block the app from mounting.
     } finally {
       setIsHydrated(true);
     }
@@ -143,13 +136,18 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
   const toggleCart = useCallback(() => setIsOpen((current) => !current), []);
 
   const addItem = useCallback((input: AddItemInput) => {
-    const selectedAttributes = normalizeAttributes(input.selectedAttributes);
-    const lineKey = buildLineKey(input.productId, selectedAttributes);
-    const quantity = clampQuantity(input.quantity);
+    const stock = Math.max(0, Math.floor(input.stock));
+    if (stock < MIN_QUANTITY) return;
+
     const unitPrice =
       Number.isFinite(input.unitPrice) && input.unitPrice > 0
         ? input.unitPrice
         : 0;
+
+    if (unitPrice <= 0) return;
+
+    const lineKey = input.variantId;
+    const quantity = clampQuantity(input.quantity, stock);
 
     setItems((current) => {
       const index = current.findIndex((item) => item.lineKey === lineKey);
@@ -160,19 +158,24 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
           {
             lineKey,
             productId: input.productId,
+            variantId: input.variantId,
+            variantLabel: input.variantLabel,
+            sku: input.sku,
             name: input.name,
             image: input.image,
             unitPrice,
             quantity,
-            selectedAttributes,
+            stock,
           },
         ];
       }
 
       const next = [...current];
+      const existing = next[index];
       next[index] = {
-        ...next[index],
-        quantity: clampQuantity(next[index].quantity + quantity),
+        ...existing,
+        stock,
+        quantity: clampQuantity(existing.quantity + quantity, stock),
       };
       return next;
     });
@@ -183,11 +186,11 @@ export const CartProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const updateQuantity = useCallback((lineKey: string, quantity: number) => {
-    const nextQuantity = clampQuantity(quantity);
-
     setItems((current) =>
       current.map((item) =>
-        item.lineKey === lineKey ? { ...item, quantity: nextQuantity } : item,
+        item.lineKey === lineKey
+          ? { ...item, quantity: clampQuantity(quantity, item.stock) }
+          : item,
       ),
     );
   }, []);

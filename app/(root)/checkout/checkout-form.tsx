@@ -11,7 +11,6 @@ import {
   Truck,
 } from "lucide-react";
 
-import type { ProductAttribute } from "@/database";
 import { useCart } from "@/context/cart-context";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -20,16 +19,6 @@ import {
   type DeliveryType,
 } from "@/lib/delivery-settings";
 import { cn } from "@/lib/utils";
-
-const ATTRIBUTE_LABELS: Record<ProductAttribute, string> = {
-  hairType: "Hair Type",
-  hairVolume: "Hair Volume",
-  density: "Density",
-  colors: "Color",
-  hairLength: "Length",
-  laceType: "Lace Type",
-  closureSizes: "Closure Size",
-};
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const PHONE_PATTERN = /^[+()\d\s-]{7,20}$/;
@@ -43,16 +32,8 @@ const formatNaira = (value: number): string =>
     maximumFractionDigits: 2,
   })}`;
 
-const formatAttributes = (
-  attributes: Partial<Record<ProductAttribute, string>>,
-): string =>
-  Object.entries(attributes)
-    .filter(([, value]) => typeof value === "string" && value.length > 0)
-    .map(
-      ([key, value]) =>
-        `${ATTRIBUTE_LABELS[key as ProductAttribute] ?? key}: ${value}`,
-    )
-    .join(" • ");
+const variantText = (variantLabel: string, sku: string): string =>
+  [variantLabel, sku].filter(Boolean).join(" · ");
 
 interface InitializeResponse {
   authorization_url?: string;
@@ -149,8 +130,8 @@ const CheckoutForm = ({ settings }: CheckoutFormProps) => {
         body: JSON.stringify({
           items: items.map((item) => ({
             productId: item.productId,
+            variantId: item.variantId,
             quantity: item.quantity,
-            selectedAttributes: item.selectedAttributes,
           })),
           customer: {
             name: trimmedName,
@@ -244,9 +225,9 @@ const CheckoutForm = ({ settings }: CheckoutFormProps) => {
                       <p className="text-sm font-semibold leading-snug text-white">
                         {item.name}
                       </p>
-                      {formatAttributes(item.selectedAttributes) ? (
+                      {variantText(item.variantLabel, item.sku) ? (
                         <p className="text-[11px] leading-relaxed text-gray-400">
-                          {formatAttributes(item.selectedAttributes)}
+                          {variantText(item.variantLabel, item.sku)}
                         </p>
                       ) : null}
                       <div className="mt-auto flex items-center justify-between gap-2 pt-2 text-xs">

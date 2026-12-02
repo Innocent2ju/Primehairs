@@ -1,7 +1,5 @@
 'use cache'
-
-import { db } from "@/lib/drizzleconnect";
-import { products, type Product } from "@/database";
+import { getCatalogProducts } from "@/lib/catalog";
 import { getProductRatingStatsMap } from "@/lib/reviews";
 import ProductCard from "@/components/ProductCard";
 import Link from "next/link";
@@ -10,6 +8,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { buildPageMetadata, SITE_DEFAULT_TITLE } from "@/lib/seo";
+import { Categories } from "@/components/Categories";
+import { InfiniteMarquee } from "@/components/InfiniteMarque";
+import { Assurance } from "@/components/Assurance";
+import { Footer } from "@/components/Footer";
 
 export const metadata: Metadata = buildPageMetadata({
   title: SITE_DEFAULT_TITLE,
@@ -18,11 +20,13 @@ export const metadata: Metadata = buildPageMetadata({
   path: "/",
   absoluteTitle: true,
   keywords: [
-    "raw hair wigs",
-    "human hair bundles",
-    "hair extensions",
-    "luxury wigs Nigeria",
     "PrimeHairs",
+    "raw hair wigs",
+      "human hair bundles",
+      "hair extensions",
+      "Hair delivery website",
+      "trusted hair delivery app in Nigeria",
+      "primehairs.co"
   ],
 });
 
@@ -30,8 +34,8 @@ async function FeaturedProducts() {
     'use cache'
     cacheLife({ stale: 10800, revalidate: 10800 });
 
-    const featuredProducts: Product[] = await db.select().from(products);
-    const ratingStats = await getProductRatingStatsMap();
+const featuredProducts = await getCatalogProducts({ limit: 4 });
+const ratingStats = await getProductRatingStatsMap();
 
     return (
         <div className="products-grid mt-10">
@@ -41,7 +45,10 @@ async function FeaturedProducts() {
                     title={product.title}
                     image={product.image}
                     slug={product.slug}
-                    basePrice={product.basePrice}
+                    minPrice={product.minPrice}
+                    maxPrice={product.maxPrice}
+                    available={product.totalAvailable}
+                    category={product.categories[0]?.name}
                     reviewCount={ratingStats[product.id]?.count ?? 0}
                     highestStars={ratingStats[product.id]?.highestStars ?? null}
                 />
@@ -90,6 +97,19 @@ export default async function Page() {
             >
                 View all products
             </Link>
+
+        <Categories />
+        <section
+      aria-label="Highlights"
+      className="relative w-full overflow-hidden space-y-10 mt-20"
+    ><InfiniteMarquee /></section>
+        
+<section
+      aria-labelledby="peace-of-mind"
+      className="w-full border-t border-neutral-200 py-12 dark:border-neutral-800 sm:py-20"
+    ><Assurance />
+</section>
+        <Footer />
         </section>
     );
 }

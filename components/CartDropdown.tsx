@@ -5,28 +5,6 @@ import { useRouter } from "next/navigation";
 import { Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 
 import { useCart } from "@/context/cart-context";
-import type { ProductAttribute } from "@/database";
-
-const ATTRIBUTE_LABELS: Record<ProductAttribute, string> = {
-  hairType: "Hair Type",
-  hairVolume: "Hair Volume",
-  density: "Density",
-  colors: "Color",
-  hairLength: "Length",
-  laceType: "Lace",
-  closureSizes: "Closure Size",
-};
-
-const formatAttributes = (
-  attributes: Partial<Record<ProductAttribute, string>>,
-): string =>
-  Object.entries(attributes)
-    .filter(([, value]) => typeof value === "string" && value.length > 0)
-    .map(
-      ([key, value]) =>
-        `${ATTRIBUTE_LABELS[key as ProductAttribute] ?? key}: ${value}`,
-    )
-    .join(" • ");
 
 const formatNaira = (value: number): string =>
   `₦${value.toLocaleString("en-NG", {
@@ -137,7 +115,9 @@ const CartDropdown = () => {
         <>
           <ul className="max-h-[320px] divide-y divide-white/10 overflow-y-auto">
             {items.map((item) => {
-              const attributes = formatAttributes(item.selectedAttributes);
+              const variantText = item.variantLabel
+                ? `${item.variantLabel} · ${item.sku}`
+                : item.sku;
 
               return (
                 <li key={item.lineKey} className="flex gap-3 px-4 py-3">
@@ -167,9 +147,9 @@ const CartDropdown = () => {
                       </button>
                     </div>
 
-                    {attributes ? (
+                    {variantText ? (
                       <p className="line-clamp-2 text-[11px] leading-snug text-gray-400">
-                        {attributes}
+                        {variantText}
                       </p>
                     ) : null}
 
@@ -203,7 +183,7 @@ const CartDropdown = () => {
                           onClick={() =>
                             updateQuantity(item.lineKey, item.quantity + 1)
                           }
-                          disabled={item.quantity >= 99}
+                          disabled={item.quantity >= Math.min(99, item.stock)}
                           aria-label={`Increase quantity of ${item.name}`}
                           className="flex size-6 cursor-pointer items-center justify-center text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-30"
                         >

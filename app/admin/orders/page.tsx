@@ -34,7 +34,7 @@ export default async function AdminOrdersPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      {rows.map(({ checkout, lineCount, lineTotalNgn }) => {
+      {rows.map(({ checkout, lines, lineCount, lineTotalNgn }) => {
         const status = isAdminOrderStatus(checkout.orderStatus)
           ? checkout.orderStatus
           : "processed";
@@ -98,6 +98,48 @@ export default async function AdminOrdersPage() {
                 </p>
               </div>
             </header>
+
+            {lines.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="text-[10px] uppercase tracking-[0.2em] text-light-gray/50">
+                    <tr>
+                      <th scope="col" className="px-5 py-2.5 font-semibold">Item</th>
+                      <th scope="col" className="px-5 py-2.5 font-semibold">SKU</th>
+                      <th scope="col" className="px-5 py-2.5 font-semibold">Unit Price</th>
+                      <th scope="col" className="px-5 py-2.5 font-semibold">Qty</th>
+                      <th scope="col" className="px-5 py-2.5 text-right font-semibold">Line Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {lines.map((line) => (
+                      <tr key={line.id} className="text-light-gray">
+                        <td className="px-5 py-3">
+                          <p className="font-medium text-white">{line.title}</p>
+                          <p className="text-[11px] text-light-gray/50">
+                            {line.variantLabel}
+                          </p>
+                        </td>
+                        <td className="px-5 py-3 font-mono text-[11px]">
+                          {line.sku}
+                        </td>
+                        <td className="px-5 py-3">
+                          {formatNaira(Number(line.unitPrice))}
+                        </td>
+                        <td className="px-5 py-3">{line.quantity}</td>
+                        <td className="px-5 py-3 text-right font-semibold text-white">
+                          {formatNaira(Number(line.unitPrice) * line.quantity)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="px-5 py-4 text-xs text-light-gray/50">
+                No line items were recorded for this checkout.
+              </p>
+            )}
           </article>
         );
       })}

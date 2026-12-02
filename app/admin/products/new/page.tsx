@@ -2,10 +2,13 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import ProductForm from "@/components/admin/forms/ProductForm";
+import { listAdminCategories } from "@/lib/admin/queries";
 
-export default function NewProductPage() {
+export default async function NewProductPage() {
+  const categories = await listAdminCategories();
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
       <Link
         href="/admin/products"
         className="inline-flex w-fit items-center gap-1.5 text-xs font-semibold text-light-gray/60 transition-colors hover:text-gold"
@@ -14,7 +17,7 @@ export default function NewProductPage() {
         Back to products
       </Link>
 
-      <ProductForm />
+      <ProductForm categories={categories} />
     </div>
   );
 }
