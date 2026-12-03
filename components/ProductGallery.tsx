@@ -10,7 +10,6 @@ interface ProductGalleryProps {
   images: CatalogImage[];
 }
 
-<<<<<<< HEAD
 const ProductGallery = ({ name, variants }: ProductGalleryProps) => {
   const [activeImage, setActiveImage] = useState(variants[0] ?? "");
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -37,7 +36,6 @@ const ProductGallery = ({ name, variants }: ProductGalleryProps) => {
             key={`${variant}-${index}`}
             className="shrink-0 snap-start md:w-full"
           >
-=======
 const ProductGallery = ({ name, images }: ProductGalleryProps) => {
   const galleryImages = images.length > 0 ? images : [];
   const [activeId, setActiveId] = useState(galleryImages[0]?.id ?? "");
@@ -57,7 +55,6 @@ const ProductGallery = ({ name, images }: ProductGalleryProps) => {
       <ul className="flex flex-row gap-3 md:flex-col md:gap-4">
         {galleryImages.map((image, index) => (
           <li key={image.id}>
->>>>>>> b6b4f76 (new product design)
             <button
               ref={(el) => {
                 thumbRefs.current[index] = el;
@@ -65,15 +62,12 @@ const ProductGallery = ({ name, images }: ProductGalleryProps) => {
               type="button"
               onClick={() => setActiveId(image.id)}
               aria-label={`${name} view ${index + 1}`}
-<<<<<<< HEAD
               aria-pressed={activeImage === variant}
               className={`block w-20 cursor-pointer overflow-hidden rounded-lg border transition-colors sm:w-24 md:w-full ${
                 activeImage === variant ? "border-gold" : "border-white/10"
-=======
               aria-pressed={image.id === activeImage.id}
               className={`block w-20 cursor-pointer overflow-hidden rounded-lg border transition-colors sm:w-24 ${
                 image.id === activeImage.id ? "border-gold" : "border-white/10"
->>>>>>> b6b4f76 (new product design)
               }`}
             >
               <img
