@@ -37,8 +37,8 @@ export async function Categories() {
   return (
     <section className="mt-12 space-y-5 sm:mt-20 sm:space-y-7" aria-labelledby="categories">
          <h2 id="Categories">Categories</h2>
-      <div className="flex flex-row gap-3 overflow-x-auto px-4 [-ms-overflow-style:none] [scrollbar-width:none] sm:gap-4 sm:px-0 [&::-webkit-scrollbar]:hidden">
-        {orderedCategories.map(({ id, name, slug }) => {
+<div className="flex flex-row gap-3 overflow-x-auto px-4 pb-1 sm:gap-4 sm:px-0 [scrollbar-width:thin] [scrollbar-color:rgba(115,115,115,0.18)_transparent] [&::-webkit-scrollbar]:h-[2px] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-500/20 hover:[&::-webkit-scrollbar-thumb]:bg-neutral-400/50">
+{orderedCategories.map(({ id, name, slug }) => {
           const imageSrc =
             CATEGORY_IMAGE_BY_SLUG[slug.toLowerCase()] ??
             "/category_images/placeholder.jpg";

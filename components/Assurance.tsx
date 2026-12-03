@@ -14,18 +14,18 @@ export function Assurance() {
               id="peace-of-mind"
               className="text-3xl font-semibold leading-[1.08] tracking-tight sm:text-4xl lg:text-5xl"
             >
-              You&apos;re also buying peace of mind.
+              Buy Not Only Hair but Peace of Mind
             </h2>
             <p className="max-w-md text-sm leading-relaxed text-neutral-600 dark:text-neutral-400 sm:text-base">
               Checked before it leaves, packed properly, and delivered straight
-              to you without guesswork.
+              to you.
             </p>
           </div>
 
           <div className="md:col-span-7">
-            <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-900 sm:aspect-[16/10]">
+            <div className="aspect-[4/3] w-full sm:aspect-[16/10]">
               <img
-                src="/og-default.png"
+                src="/hero-image.png"
                 alt="PrimeHairs quality check and packaging"
                 loading="lazy"
                 decoding="async"
