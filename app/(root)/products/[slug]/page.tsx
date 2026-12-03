@@ -24,7 +24,7 @@ export async function generateMetadata({
   const { slug: rawSlug } = await params;
   const slug = rawSlug.trim().toLowerCase();
 
-<<<<<<< HEAD
+
   const [product] = await db
     .select({
       title: products.title,
@@ -34,9 +34,7 @@ export async function generateMetadata({
     .from(products)
     .where(eq(products.slug, slug))
     .limit(1);
-=======
 const product = await getCatalogProductBySlug(slug);
->>>>>>> b6b4f76 (new product design)
 
   if (!product) {
     return buildPageMetadata({
@@ -64,7 +62,6 @@ const product = await getCatalogProductBySlug(slug);
 }
 
 const ProductDetails = async ({ slug }: ProductDetailsProps) => {
-<<<<<<< HEAD
   const request = await fetch(
     `${process.env.NEXT_PUBLIC_BASE_URL}/api/products/${slug}`,
     { cache: "no-store" },
@@ -91,8 +88,8 @@ const ProductDetails = async ({ slug }: ProductDetailsProps) => {
     closureSizes,
     attributePricing,
   }: Product = await request.json();
-=======
-const product = await getCatalogProductBySlug(slug);
+
+  const product = await getCatalogProductBySlug(slug);
 
 if (!product) {
 notFound();
@@ -109,15 +106,12 @@ images,
 options,
 variants,
 } = product;
->>>>>>> b6b4f76 (new product design)
 
   // Real review stats straight from the reviews table (no fallback rating).
   const ratingStats = await getProductRatingStatsBySlug(slug);
 
-<<<<<<< HEAD
   // The main image leads the gallery; duplicates in variants are dropped.
   const galleryImages = [image, ...(variants || []).filter((v) => v !== image)];
-=======
 // product_images leads the gallery; the product's own image fills in when the
 // table has no rows for it, and duplicates are dropped.
 const galleryImages: CatalogImage[] =
@@ -132,7 +126,6 @@ mediaType: "image",
 optionValueId: null,
 },
 ];
->>>>>>> b6b4f76 (new product design)
 
   return (
     <>
@@ -163,7 +156,6 @@ optionValueId: null,
           </div>
         </div>
 
-<<<<<<< HEAD
         {/* Right Column: Title, Mobile Description/Overview, and Purchase Box */}
         <div className="lg:col-span-5 flex flex-col gap-6">
           <div className="flex flex-col gap-3 justify-center ">
@@ -176,11 +168,9 @@ optionValueId: null,
               highestStars={ratingStats.highestStars}
             />
           </div>
-=======
 {/* Left Column: Image Gallery + Description & Overview (Big Screens) */}
 <div className="lg:col-span-7 flex flex-col gap-8">
 <ProductGallery name={title} images={galleryImages} />
->>>>>>> b6b4f76 (new product design)
 
           {/* Mobile Description & Overview */}
           <div className="flex lg:hidden flex-col gap-5 text-sm text-neutral-300/85 border-y border-white/[0.06] py-5">
@@ -190,7 +180,6 @@ optionValueId: null,
             )}
           </div>
 
-<<<<<<< HEAD
           <ProductPurchaseBox
             productId={slug}
             productName={title}
@@ -211,7 +200,6 @@ optionValueId: null,
       </article>
     </>
   );
-=======
 {/* Right Column: Title, Mobile Description/Overview, and Purchase Box */}
 <div className="lg:col-span-5 flex flex-col gap-6">
 <div className="flex flex-col gap-3">
@@ -239,11 +227,9 @@ variants={variants}
 </article>
 </>
 );
->>>>>>> b6b4f76 (new product design)
 };
 
 const ProductDetailsPage = ({ params }: ProductPageProps) => (
-<<<<<<< HEAD
   <div className="min-h-screen text-white px-5 py-8 sm:px-8 md:px-12 lg:px-16">
     <div className="mx-auto w-full max-w-7xl">
       {/* Static skeleton: safe to prerender, replaced once the slug resolves. */}
@@ -316,7 +302,6 @@ const ProductDetailsPage = ({ params }: ProductPageProps) => (
       </Suspense>
     </div>
   </div>
-=======
 <div className="min-h-screen text-white px-4 py-8 md:px-12 lg:px-24">
 {/* Static skeleton: safe to prerender, replaced once the slug resolves. */}
 <Suspense
@@ -331,7 +316,6 @@ fallback={
 <ProductLoader params={params} />
 </Suspense>
 </div>
->>>>>>> b6b4f76 (new product design)
 );
 
 const ProductLoader = async ({ params }: ProductPageProps) => {
