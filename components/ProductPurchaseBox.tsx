@@ -176,26 +176,21 @@ export default function ProductPurchaseBox({
       : "Select your options to see the price";
 
   return (
-<<<<<<< HEAD
     <div className="flex flex-col gap-5 pb-24 lg:pb-0">
       
-=======
     <div className="flex flex-col gap-5">
->>>>>>> b6b4f76 (new product design)
       {/* 1. DESKTOP PRICE AT THE TOP (Hidden on mobile) */}
       <div className="hidden lg:flex items-center justify-between py-3 border-b border-white/10">
         <div>
           <span className="text-xs uppercase tracking-wider text-gray-400 font-bold block mb-1">
             Price
           </span>
-<<<<<<< HEAD
           <p className="text-3xl sm:text-4xl font-bold text-amber-400 tracking-tight">
             {formatPrice(unitPriceCents * quantity)}
           </p>
         </div>
 
         
-=======
           <p className="text-3xl sm:text-4xl font-extrabold text-amber-400 tracking-tight">
             {formatPrice(lineTotal)}
           </p>
@@ -223,7 +218,6 @@ export default function ProductPurchaseBox({
             {stockCaption}
           </p>
         </div>
->>>>>>> b6b4f76 (new product design)
       </div>
 
       {/* 2. OPTION VALUE DROPDOWNS (from product_options / product_option_values) */}
@@ -233,7 +227,6 @@ export default function ProductPurchaseBox({
             const selectable = selectableValueIds.get(option.id) ?? new Set();
             const inputId = `option-${option.id}`;
 
-<<<<<<< HEAD
           return (
             <div key={key} className="flex flex-col gap-1">
               <label
@@ -264,7 +257,6 @@ export default function ProductPurchaseBox({
                       className="bg-neutral-900 text-white"
                     >
                       {option}
-=======
             return (
               <div key={option.id} className="flex flex-col gap-1">
                 <label
@@ -285,7 +277,6 @@ export default function ProductPurchaseBox({
                   >
                     <option value="" disabled className="bg-neutral-900 text-gray-400">
                       Select {option.name}
->>>>>>> b6b4f76 (new product design)
                     </option>
                     {option.values.map((value) => (
                       <option
@@ -309,7 +300,6 @@ export default function ProductPurchaseBox({
         </div>
       ) : null}
 
-<<<<<<< HEAD
       {/* 3. PRICE & QUANTITY / ADD TO CART (Fixed bottom bar on < lg, normal flow on lg+) */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-neutral-950/95 px-4 py-3 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.45)] lg:static lg:inset-auto lg:z-auto lg:border-t lg:border-white/10 lg:bg-transparent lg:px-0 lg:pt-3 lg:pb-0 lg:backdrop-blur-none lg:shadow-none">
         <div className="mx-auto flex max-w-screen-xl flex-col gap-2.5 lg:max-w-none lg:gap-3">
@@ -383,7 +373,6 @@ export default function ProductPurchaseBox({
               )}
             </button>
           </div>
-=======
       {/* 3. PRICE (Mobile Only) & QUANTITY/ADD TO CART AT THE BOTTOM */}
       <div className="flex flex-col gap-3 pt-3 border-t border-white/10">
         {/* Mobile Price at the Bottom (Light, un-bulky, visible) */}
@@ -482,7 +471,6 @@ export default function ProductPurchaseBox({
               </>
             )}
           </button>
->>>>>>> b6b4f76 (new product design)
         </div>
       </div>
     </div>
