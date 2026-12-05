@@ -12,6 +12,8 @@ import { Categories } from "@/components/Categories";
 import { InfiniteMarquee } from "@/components/InfiniteMarque";
 import { Assurance } from "@/components/Assurance";
 import { Footer } from "@/components/Footer";
+import { LatestRelease } from "@/components/LatestRelease";
+import { Popular } from "@/components/Popular";
 
 export const metadata: Metadata = buildPageMetadata({
   title: SITE_DEFAULT_TITLE,
@@ -99,17 +101,26 @@ export default async function Page() {
             </Link>
 
         <Categories />
-        <section
+        
+        
+
+    <section
       aria-label="Highlights"
       className="relative w-full overflow-hidden space-y-10 mt-20"
-    ><InfiniteMarquee /></section>
-        
+    >
+        <InfiniteMarquee />
+    </section>
+
+<LatestRelease />
+
 <section
       aria-labelledby="peace-of-mind"
       className="w-full border-t border-neutral-200 py-12 dark:border-neutral-800 sm:py-20"
-    ><Assurance />
+    >
+        <Assurance />
+    </section>
+    {/* <Footer /> */}
+
 </section>
-        <Footer />
-        </section>
     );
 }
