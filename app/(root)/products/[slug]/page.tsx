@@ -199,4 +199,3 @@ const ProductDetailsPage = ({ params }: ProductPageProps) => (
 );
 
 export default ProductDetailsPage;
-export default ProductDetailsPage;
